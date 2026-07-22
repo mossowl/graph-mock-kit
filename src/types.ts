@@ -25,10 +25,47 @@ export type GraphMessage = {
 export type MockGraphStore = {
   users: GraphUser[];
   messages: GraphMessage[];
+  events: GraphCalendarEvent[];
+  driveItems: GraphDriveItem[];
 };
 
 export type MockGraphClientOptions = {
   users?: GraphUser[];
   messages?: GraphMessage[];
+  events?: GraphCalendarEvent[];
+  driveItems?: GraphDriveItem[];
   meId?: string;
+};
+
+export type GraphCalendarEvent = {
+  id: string;
+  subject: string;
+  bodyPreview?: string;
+  start: { dateTime: string; timeZone: string };
+  end: { dateTime: string; timeZone: string };
+  location?: { displayName: string };
+  organizer?: {
+    emailAddress: {
+      name: string;
+      address: string;
+    };
+  };
+  isAllDay?: boolean;
+  isCancelled?: boolean;
+};
+
+export type GraphDriveItem = {
+  id: string;
+  name: string;
+  size: number;
+  webUrl?: string;
+  createdDateTime: string;
+  lastModifiedDateTime: string;
+  folder?: { childCount: number };
+  file?: { mimeType: string };
+  parentReference?: {
+    driveId: string;
+    id: string;
+    path: string;
+  };
 };
