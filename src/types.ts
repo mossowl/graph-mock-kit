@@ -1,3 +1,4 @@
+import type { FaultInjectionRule } from "./errors.js";
 export type GraphUser = {
   id: string;
   displayName: string;
@@ -35,6 +36,8 @@ export type MockGraphClientOptions = {
   events?: GraphCalendarEvent[];
   driveItems?: GraphDriveItem[];
   meId?: string;
+  /** Optional fault-injection rules applied before method handlers. */
+  faults?: FaultInjectionRule[];
 };
 
 export type GraphCalendarEvent = {

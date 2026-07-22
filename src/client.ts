@@ -4,6 +4,7 @@ import {
   messages as defaultMessages,
   users as defaultUsers,
 } from "./fixtures/index.js";
+import { GraphError, graphErrors, type FaultInjectionRule } from "./errors.js";
 import type {
   GraphCalendarEvent,
   GraphDriveItem,
@@ -66,6 +67,7 @@ export class MockGraphClient {
   private initial: MockGraphStore;
   private store: MockGraphStore;
   private meId: string;
+  private faults: Map<string, { error: GraphError; remaining: number }>;
 
   readonly me: {
     get: () => Promise<GraphUser>;
@@ -117,11 +119,19 @@ export class MockGraphClient {
     };
     this.store = cloneStore(this.initial);
     this.meId = options.meId ?? this.store.users[0]?.id ?? "user-alice";
+    this.faults = new Map();
+    for (const rule of options.faults ?? []) {
+      this.injectFault(rule);
+    }
 
     this.me = {
-      get: async () => this.requireUser(this.meId),
+      get: async () => {
+        this.maybeThrow("me.get");
+        return this.requireUser(this.meId);
+      },
       messages: {
         list: async (listOptions) => {
+          this.maybeThrow("me.messages.list");
           const items = [...this.store.messages].sort((a, b) =>
             a.receivedDateTime < b.receivedDateTime ? 1 : -1,
           );
@@ -130,11 +140,15 @@ export class MockGraphClient {
           }
           return items;
         },
-        get: async (id) => this.requireMessage(id),
+        get: async (id) => {
+          this.maybeThrow("me.messages.get");
+          return this.requireMessage(id);
+        },
       },
       calendar: {
         events: {
           list: async (listOptions) => {
+            this.maybeThrow("me.calendar.events.list");
             const items = this.store.events.map(cloneEvent).sort((a, b) =>
               a.start.dateTime < b.start.dateTime ? -1 : 1,
             );
@@ -143,25 +157,34 @@ export class MockGraphClient {
             }
             return items.filter((e) => !e.isCancelled);
           },
-          get: async (id) => this.requireEvent(id),
+          get: async (id) => {
+            this.maybeThrow("me.calendar.events.get");
+            return this.requireEvent(id);
+          },
         },
       },
       drive: {
         root: {
           children: {
-            list: async () =>
-              this.store.driveItems
+            list: async () => {
+              this.maybeThrow("me.drive.root.children.list");
+              return this.store.driveItems
                 .filter(
                   (item) =>
                     item.id !== "drive-root" &&
                     item.parentReference?.id === "drive-root",
                 )
-                .map(cloneDriveItem),
+                .map(cloneDriveItem);
+            },
           },
         },
         items: {
-          get: async (id) => this.requireDriveItem(id),
+          get: async (id) => {
+            this.maybeThrow("me.drive.items.get");
+            return this.requireDriveItem(id);
+          },
           list: async (listOptions) => {
+            this.maybeThrow("me.drive.items.list");
             const items = this.store.driveItems.map(cloneDriveItem);
             if (listOptions?.filesOnly) {
               return items.filter((item) => Boolean(item.file));
@@ -173,8 +196,14 @@ export class MockGraphClient {
     };
 
     this.users = {
-      list: async () => [...this.store.users],
-      get: async (id) => this.requireUser(id),
+      list: async () => {
+        this.maybeThrow("users.list");
+        return [...this.store.users];
+      },
+      get: async (id) => {
+        this.maybeThrow("users.get");
+        return this.requireUser(id);
+      },
     };
   }
 
@@ -205,7 +234,7 @@ export class MockGraphClient {
   setMessageRead(id: string, isRead: boolean): void {
     const message = this.store.messages.find((m) => m.id === id);
     if (!message) {
-      throw new Error(`Message not found: ${id}`);
+      throw graphErrors.notFound(`messages/${id}`);
     }
     message.isRead = isRead;
   }
@@ -214,15 +243,39 @@ export class MockGraphClient {
   setEventCancelled(id: string, isCancelled: boolean): void {
     const event = this.store.events.find((e) => e.id === id);
     if (!event) {
-      throw new Error(`Event not found: ${id}`);
+      throw graphErrors.notFound(`events/${id}`);
     }
     event.isCancelled = isCancelled;
+  }
+
+
+  /** Queue a Graph-shaped fault for a method key (e.g. `users.get`). */
+  injectFault(rule: FaultInjectionRule): void {
+    this.faults.set(rule.method, {
+      error: rule.error,
+      remaining: rule.times ?? Number.POSITIVE_INFINITY,
+    });
+  }
+
+  /** Remove all queued faults. */
+  clearFaults(): void {
+    this.faults.clear();
+  }
+
+  private maybeThrow(method: string): void {
+    const fault = this.faults.get(method);
+    if (!fault) return;
+    fault.remaining -= 1;
+    if (fault.remaining <= 0) {
+      this.faults.delete(method);
+    }
+    throw fault.error;
   }
 
   private requireUser(id: string): GraphUser {
     const user = this.store.users.find((u) => u.id === id);
     if (!user) {
-      throw new Error(`User not found: ${id}`);
+      throw graphErrors.notFound(`users/${id}`);
     }
     return { ...user };
   }
@@ -230,7 +283,7 @@ export class MockGraphClient {
   private requireMessage(id: string): GraphMessage {
     const message = this.store.messages.find((m) => m.id === id);
     if (!message) {
-      throw new Error(`Message not found: ${id}`);
+      throw graphErrors.notFound(`messages/${id}`);
     }
     return {
       ...message,
@@ -241,7 +294,7 @@ export class MockGraphClient {
   private requireEvent(id: string): GraphCalendarEvent {
     const event = this.store.events.find((e) => e.id === id);
     if (!event) {
-      throw new Error(`Event not found: ${id}`);
+      throw graphErrors.notFound(`events/${id}`);
     }
     return cloneEvent(event);
   }
@@ -249,7 +302,7 @@ export class MockGraphClient {
   private requireDriveItem(id: string): GraphDriveItem {
     const item = this.store.driveItems.find((d) => d.id === id);
     if (!item) {
-      throw new Error(`Drive item not found: ${id}`);
+      throw graphErrors.notFound(`drive/items/${id}`);
     }
     return cloneDriveItem(item);
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MockGraphClient, fixtures } from "../src/index.js";
+import { GraphError, MockGraphClient, fixtures, graphErrors } from "../src/index.js";
 
 describe("MockGraphClient", () => {
   it("returns the default me user from fixtures", async () => {
@@ -20,7 +20,7 @@ describe("MockGraphClient", () => {
     const client = new MockGraphClient();
     const bob = await client.users.get("user-bob");
     expect(bob.displayName).toBe("Bob Martinez");
-    await expect(client.users.get("missing")).rejects.toThrow(/User not found/);
+    await expect(client.users.get("missing")).rejects.toMatchObject({ status: 404, code: "NotFound" });
   });
 
   it("lists messages newest first and supports unreadOnly", async () => {
@@ -85,9 +85,10 @@ describe("MockGraphClient calendar and drive", () => {
     const client = new MockGraphClient();
     const event = await client.me.calendar.events.get("evt-2001");
     expect(event.subject).toBe("Sprint planning");
-    await expect(client.me.calendar.events.get("missing")).rejects.toThrow(
-      /Event not found/,
-    );
+    await expect(client.me.calendar.events.get("missing")).rejects.toMatchObject({
+      status: 404,
+      code: "NotFound",
+    });
   });
 
   it("lists drive root children and files-only items", async () => {
@@ -108,5 +109,60 @@ describe("MockGraphClient calendar and drive", () => {
     const item = await client.me.drive.items.get("drive-file-roadmap");
     expect(item.name).toBe("Q3-roadmap.docx");
     expect(item.file?.mimeType).toContain("wordprocessingml");
+  });
+});
+
+describe("MockGraphClient error simulation", () => {
+  it("throws GraphError with Graph-shaped JSON for missing resources", async () => {
+    const client = new MockGraphClient();
+    try {
+      await client.me.drive.items.get("nope");
+      throw new Error("expected GraphError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(GraphError);
+      const graphErr = err as GraphError;
+      expect(graphErr.status).toBe(404);
+      expect(graphErr.toJSON().error.code).toBe("NotFound");
+      expect(graphErr.toJSON().error.innerError["request-id"]).toMatch(/^mock-req-/);
+    }
+  });
+
+  it("injects throttling faults for a limited number of calls", async () => {
+    const client = new MockGraphClient({
+      faults: [
+        {
+          method: "me.messages.list",
+          error: graphErrors.throttled(5),
+          times: 2,
+        },
+      ],
+    });
+
+    await expect(client.me.messages.list()).rejects.toMatchObject({
+      status: 429,
+      code: "TooManyRequests",
+    });
+    await expect(client.me.messages.list()).rejects.toMatchObject({ status: 429 });
+    const messages = await client.me.messages.list();
+    expect(messages.length).toBeGreaterThan(0);
+  });
+
+  it("supports runtime injectFault and clearFaults", async () => {
+    const client = new MockGraphClient();
+    client.injectFault({
+      method: "me.get",
+      error: graphErrors.unauthorized(),
+      times: 1,
+    });
+    await expect(client.me.get()).rejects.toMatchObject({ status: 401, code: "Unauthorized" });
+    expect((await client.me.get()).id).toBe("user-alice");
+
+    client.injectFault({
+      method: "users.list",
+      error: graphErrors.serviceUnavailable(),
+    });
+    await expect(client.users.list()).rejects.toMatchObject({ status: 503 });
+    client.clearFaults();
+    expect(await client.users.list()).toHaveLength(3);
   });
 });
