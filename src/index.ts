@@ -1,5 +1,7 @@
 export { MockGraphClient } from "./client.js";
 export type {
+  GraphCalendarEvent,
+  GraphDriveItem,
   GraphMessage,
   GraphUser,
   MockGraphClientOptions,
