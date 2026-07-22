@@ -6,9 +6,14 @@ This package never talks to Microsoft 365 or the real Graph API. Use it to exerc
 
 ## Install
 
+Requires **Node.js 18+**. From a clone of this repo:
+
 ```bash
 npm install
+npm run build
 ```
+
+Import the package by path or after linking/publishing as `graph-mock-kit`.
 
 ## Usage
 
@@ -97,4 +102,4 @@ All data is in-memory fixtures. Reset between tests with `client.reset()`.
 
 ## License
 
-MIT
+MIT — see [LICENSE](./LICENSE).
