@@ -66,3 +66,47 @@ describe("MockGraphClient", () => {
     expect(await client.me.messages.list()).toEqual([]);
   });
 });
+
+describe("MockGraphClient calendar and drive", () => {
+  it("lists calendar events chronologically and skips cancelled by default", async () => {
+    const client = new MockGraphClient();
+    const events = await client.me.calendar.events.list();
+    expect(events.map((e) => e.id)).toEqual(["evt-2001", "evt-2002", "evt-2003"]);
+
+    client.setEventCancelled("evt-2002", true);
+    const active = await client.me.calendar.events.list();
+    expect(active.map((e) => e.id)).toEqual(["evt-2001", "evt-2003"]);
+
+    const all = await client.me.calendar.events.list({ includeCancelled: true });
+    expect(all).toHaveLength(3);
+  });
+
+  it("gets a calendar event by id or throws", async () => {
+    const client = new MockGraphClient();
+    const event = await client.me.calendar.events.get("evt-2001");
+    expect(event.subject).toBe("Sprint planning");
+    await expect(client.me.calendar.events.get("missing")).rejects.toThrow(
+      /Event not found/,
+    );
+  });
+
+  it("lists drive root children and files-only items", async () => {
+    const client = new MockGraphClient();
+    const children = await client.me.drive.root.children.list();
+    expect(children.map((c) => c.id).sort()).toEqual([
+      "drive-file-budget",
+      "drive-folder-specs",
+    ]);
+
+    const files = await client.me.drive.items.list({ filesOnly: true });
+    expect(files.every((f) => Boolean(f.file))).toBe(true);
+    expect(files).toHaveLength(2);
+  });
+
+  it("gets a drive item by id", async () => {
+    const client = new MockGraphClient();
+    const item = await client.me.drive.items.get("drive-file-roadmap");
+    expect(item.name).toBe("Q3-roadmap.docx");
+    expect(item.file?.mimeType).toContain("wordprocessingml");
+  });
+});
